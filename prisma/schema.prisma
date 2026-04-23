@@ -1,0 +1,426 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  sales
+  project_manager
+  engineer
+  procurement
+  commissioning
+  management
+}
+
+enum UserStatus {
+  active
+  inactive
+}
+
+enum OpportunityStatus {
+  new
+  analyzing
+  qualified
+  rejected
+  converted
+}
+
+enum ProjectStatus {
+  initiating
+  designing
+  bom
+  purchasing
+  commissioning
+  acceptance
+  closed
+}
+
+enum Priority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum RiskLevel {
+  low
+  medium
+  high
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  review
+  done
+  blocked
+}
+
+enum BomStatus {
+  draft
+  checking
+  reviewing
+  approved
+  pushed_to_erp
+}
+
+enum PurchaseStatus {
+  pending
+  planned
+  ordered
+  partial_arrived
+  delayed
+  arrived
+  cancelled
+}
+
+enum IssueSeverity {
+  low
+  medium
+  high
+  critical
+}
+
+enum IssueStatus {
+  open
+  processing
+  resolved
+  closed
+}
+
+enum AcceptanceStatus {
+  pending
+  ready
+  passed
+  failed
+  conditional_passed
+}
+
+enum SyncStatus {
+  pending
+  success
+  failed
+}
+
+model User {
+  id                   String           @id @default(cuid())
+  name                 String
+  email                String           @unique
+  role                 UserRole
+  department           String
+  status               UserStatus       @default(active)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  opportunitiesCreated Opportunity[]    @relation("OpportunityCreatedBy")
+  managedProjects      Project[]        @relation("ProjectManager")
+  projectMemberships   ProjectMember[]
+  ownedTasks           Task[]           @relation("TaskOwner")
+  taskComments         TaskComment[]
+  designDocuments      DesignDocument[]
+  bomsCreated          Bom[]            @relation("BomCreatedBy")
+  bomsApproved         Bom[]            @relation("BomApprovedBy")
+  aiConfirmations      AiRecord[]       @relation("AiConfirmedBy")
+}
+
+model Opportunity {
+  id                   String            @id @default(cuid())
+  opportunityNo        String            @unique
+  customerName         String
+  industry             String
+  contactPerson        String
+  contactPhone         String
+  requirementText      String
+  estimatedBudget      Float
+  expectedDeliveryDate DateTime
+  source               String
+  status               OpportunityStatus @default(new)
+  aiScore              Int?
+  aiSummary            String?
+  aiRisk               String?
+  aiSuggestion         String?
+  createdById          String
+  createdBy            User              @relation("OpportunityCreatedBy", fields: [createdById], references: [id])
+  project              Project?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  @@index([createdById])
+  @@index([status])
+}
+
+model Project {
+  id                  String               @id @default(cuid())
+  projectNo           String               @unique
+  projectName         String
+  customerName        String
+  projectManagerId    String
+  projectManager      User                 @relation("ProjectManager", fields: [projectManagerId], references: [id])
+  projectType         String
+  background          String
+  objective           String
+  scope               String
+  startDate           DateTime
+  endDate             DateTime
+  budget              Float
+  status              ProjectStatus        @default(initiating)
+  priority            Priority             @default(medium)
+  riskLevel           RiskLevel            @default(medium)
+  opportunityId       String?              @unique
+  opportunity         Opportunity?         @relation(fields: [opportunityId], references: [id])
+  members             ProjectMember[]
+  tasks               Task[]
+  designDocuments     DesignDocument[]
+  boms                Bom[]
+  purchaseItems       PurchaseItem[]
+  commissioningIssues CommissioningIssue[]
+  acceptanceItems     AcceptanceItem[]
+  retrospective       Retrospective?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@index([projectManagerId])
+  @@index([status])
+  @@index([riskLevel])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String
+  joinedAt  DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Task {
+  id           String        @id @default(cuid())
+  taskNo       String        @unique
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title        String
+  description  String
+  ownerId      String
+  owner        User          @relation("TaskOwner", fields: [ownerId], references: [id])
+  department   String
+  priority     Priority      @default(medium)
+  status       TaskStatus    @default(todo)
+  startDate    DateTime
+  dueDate      DateTime
+  progress     Int           @default(0)
+  dependencies String?
+  aiSuggestion String?
+  comments     TaskComment[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([projectId])
+  @@index([ownerId])
+  @@index([status])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id])
+  content   String
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+  @@index([authorId])
+}
+
+model DesignDocument {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title        String
+  docType      String
+  version      String
+  fileUrl      String
+  summary      String?
+  uploadedById String
+  uploadedBy   User     @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([uploadedById])
+}
+
+model Bom {
+  id           String    @id @default(cuid())
+  bomNo        String    @unique
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version      String
+  status       BomStatus @default(draft)
+  createdById  String
+  createdBy    User      @relation("BomCreatedBy", fields: [createdById], references: [id])
+  approvedById String?
+  approvedBy   User?     @relation("BomApprovedBy", fields: [approvedById], references: [id])
+  pushedAt     DateTime?
+  erpBillNo    String?
+  items        BomItem[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model BomItem {
+  id                   String  @id @default(cuid())
+  bomId                String
+  bom                  Bom     @relation(fields: [bomId], references: [id], onDelete: Cascade)
+  lineNo               Int
+  originalMaterialName String
+  standardMaterialName String?
+  materialCode         String?
+  specification        String
+  brand                String?
+  unit                 String
+  quantity             Float
+  category             String
+  isStandardPart       Boolean @default(false)
+  isNewMaterial        Boolean @default(false)
+  substituteMaterial   String?
+  latestPrice          Float?
+  purchaseCycleDays    Int?
+  riskFlag             Boolean @default(false)
+  errorMessage         String?
+
+  @@unique([bomId, lineNo])
+  @@index([bomId])
+  @@index([isNewMaterial])
+  @@index([riskFlag])
+}
+
+model ErpSyncLog {
+  id              String     @id @default(cuid())
+  module          String
+  action          String
+  requestPayload  String
+  responsePayload String?
+  status          SyncStatus @default(pending)
+  errorMessage    String?
+  createdAt       DateTime   @default(now())
+
+  @@index([module])
+  @@index([status])
+}
+
+model PurchaseItem {
+  id                  String         @id @default(cuid())
+  projectId           String
+  project             Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  bomItemId           String?
+  materialName        String
+  materialCode        String?
+  specification       String?
+  supplier            String?
+  quantity            Float
+  unit                String
+  latestPrice         Float?
+  expectedArrivalDate DateTime
+  actualArrivalDate   DateTime?
+  status              PurchaseStatus @default(pending)
+  riskLevel           RiskLevel?
+  aiSuggestion        String?
+  riskNote            String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model CommissioningIssue {
+  id               String        @id @default(cuid())
+  projectId        String
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issueNo          String        @unique
+  station          String        @default("未指定工位")
+  title            String
+  description      String
+  severity         IssueSeverity @default(medium)
+  owner            String
+  status           IssueStatus   @default(open)
+  rootCause        String?
+  solution         String?
+  relatedEquipment String?
+  foundAt          DateTime      @default(now())
+  closedAt         DateTime?
+  aiSuggestion     String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model AcceptanceItem {
+  id          String           @id @default(cuid())
+  projectId   String
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  itemName    String
+  requirement String
+  owner       String
+  dueDate     DateTime
+  status      AcceptanceStatus @default(pending)
+  evidenceUrl String?
+  remark      String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model Retrospective {
+  id                  String   @id @default(cuid())
+  projectId           String   @unique
+  project             Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  summary             String
+  goalAchievement     String?
+  scheduleAnalysis    String?
+  costAnalysis        String?
+  qualityIssues       String?
+  keyRisks            String?
+  wins                String
+  problems            String
+  improvements        String
+  knowledgeNotes      String
+  aiSummary           String?
+  knowledgeBaseMarked Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model AiRecord {
+  id            String    @id @default(cuid())
+  module        String
+  relatedId     String
+  prompt        String
+  input         String
+  output        String
+  confirmed     Boolean   @default(false)
+  confirmedById String?
+  confirmedBy   User?     @relation("AiConfirmedBy", fields: [confirmedById], references: [id])
+  confirmedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([module])
+  @@index([relatedId])
+  @@index([confirmed])
+}
